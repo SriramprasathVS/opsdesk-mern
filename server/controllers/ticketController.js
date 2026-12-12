@@ -50,7 +50,7 @@ exports.getTicketById = async (req, res) => {
 
 exports.createTicket = async (req, res) => {
   try {
-    const ticket = new Ticket(req.body);
+    const ticket = new Ticket(req.validatedBody);
     const saved = await ticket.save();
     res.status(201).json(saved);
   } catch (err) {
@@ -59,7 +59,7 @@ exports.createTicket = async (req, res) => {
 };
 
 exports.updateTicket = async (req, res) => {
-  const { status, ...updateBody } = req.body;
+  const { status, ...updateBody } = req.validatedBody;
 
   const ticket = await Ticket.findById(req.params.id);
   if (!ticket) return res.status(404).json({ message: 'Ticket not found' });
@@ -88,8 +88,8 @@ exports.updateTicket = async (req, res) => {
   });
 
   // If status became Resolved, set resolutionNote from body
-  if (status === 'Resolved' && req.body.resolutionNote) {
-    ticket.resolutionNote = req.body.resolutionNote;
+  if (status === 'Resolved' && updateBody.resolutionNote) {
+    ticket.resolutionNote = updateBody.resolutionNote;
   }
 
   const updated = await ticket.save();
