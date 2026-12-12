@@ -1,27 +1,35 @@
 # OpsDesk — Support Ticket & SLA Tracker
 
-A full-stack MERN support ticket and SLA tracking application built with MongoDB, Express, React (Vite), and Node.js.
+A full-stack MERN support ticket and SLA tracking application built with MongoDB, Express, React (Vite), and Node.js to help engineering and IT support teams track incidents, enforce Service Level Agreement (SLA) deadlines, and monitor resolution metrics in real time.
 
-## Features
-- **Automated SLA Deadlines:** Computes `slaDueAt` automatically upon ticket creation based on priority (`Critical`: 4h, `High`: 8h, `Medium`: 24h, `Low`: 72h).
-- **Real-Time KPI Dashboard:** Aggregates total tickets, breakdown by status (`Open`, `In Progress`, `Resolved`, `Closed`), and overdue open tickets via MongoDB aggregation pipelines.
-- **Search & Multi-Filter:** Case-insensitive search (`?q=`) across title/description combined with status, priority, and category filters.
-- **Strict Workflow Guardrails:** Zod request validation middleware, ObjectId verification, centralized error handling, and mandatory `resolutionNote` enforcement when marking tickets `Resolved`.
-- **Integration Test Suite:** Automated API tests using Node's native test runner (`node:test`) and Supertest against an isolated test database.
+## Features & Functionality
+- **Automated SLA Calculation:** Computes `slaDueAt` automatically upon ticket creation based on priority (`Critical`: 4h, `High`: 8h, `Medium`: 24h, `Low`: 72h) and highlights breached open tickets.
+- **Real-Time KPI Summary:** Aggregates total tickets, counts per status (`Open`, `In Progress`, `Resolved`, `Closed`), and overdue open tickets via MongoDB aggregation pipelines.
+- **Search & Multi-Criteria Filtering:** Case-insensitive search (`?q=`) across title and description combined with status, priority, and category filters.
+- **Strict Workflow Guardrails:** Zod request validation middleware, MongoDB ObjectId validation, centralized error handling, and mandatory `resolutionNote` enforcement before marking tickets `Resolved`.
+- **Slide-Over Detail Drawer & Modal Creation:** Clean single-page workflow for logging new tickets, inspecting SLA status, updating progress, and deleting resolved items.
 
-## Tech Stack
-- **Frontend:** React, Vite, CSS
-- **Backend:** Node.js, Express 5, Mongoose 9, Zod
+## Technologies Used
+- **Frontend:** React.js, Vite, CSS
+- **Backend:** Node.js, Express.js (v5), Mongoose (v9), Zod
 - **Database:** MongoDB (`mongodb://127.0.0.1:27017/opsdesk`)
-- **Testing:** `node:test`, Supertest
+- **Testing:** Node.js native test runner (`node:test`), Supertest
+- **AI Assistant:** Code0 VS Code Extension (`frigga.code0`)
 
-## Local Setup
-
-### 1. Backend
-```bash
-cd server
-npm install
-# Create .env with:
-# PORT=5000
-# MONGO_URI=mongodb://127.0.0.1:27017/opsdesk
-npm run dev
+## Application Architecture
+```text
+opsdesk-mern/
+├── client/                  # React + Vite frontend
+│   └── src/
+│       ├── api/             # Centralized API client
+│       ├── components/      # KPI cards, FilterBar, TicketTable, CreateModal, DetailDrawer
+│       └── App.jsx          # State management & SLA breach computation
+├── server/                  # Express + Mongoose REST API
+│   ├── config/              # MongoDB connection setup
+│   ├── middleware/          # Zod payload validation & centralized error handler
+│   ├── models/              # Mongoose Ticket schema + pre-save SLA calculation hook
+│   ├── routes/              # /api/tickets CRUD & /api/tickets/stats aggregation routes
+│   ├── tests/               # Supertest API integration test suite
+│   ├── app.js               # Express app configuration
+│   └── server.js            # HTTP server entry point
+└── README.md
