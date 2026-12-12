@@ -16,6 +16,27 @@ A full-stack MERN support ticket and SLA tracking application built with MongoDB
 - **Testing:** Node.js native test runner (`node:test`), Supertest
 - **AI Assistant:** Code0 VS Code Extension (`frigga.code0`)
 
+## Screenshots / Demonstration
+
+### 1. Dashboard & KPI Summary
+![OpsDesk Dashboard](docs/screenshots/Dashboard.png)
+
+### 2. Ticket List & SLA Status View
+![OpsDesk Ticket Overview](docs/screenshots/Dashboard_2.png)
+
+### 3. Creating a New Ticket
+![Creating a Ticket](docs/screenshots/Creating_ticket.png)
+
+### 4. Multi-Criteria Filter & Search
+![Applying Filters](docs/screenshots/Applying_Filter.png)
+
+### 5. Ticket Status Transition (`In Progress`)
+![Ticket In Progress](docs/screenshots/In_progress.png)
+
+### 6. Resolving a Ticket with Mandatory Resolution Note
+![Resolving a Ticket](docs/screenshots/Solving_Problem.png)
+
+
 ## Application Architecture
 ```text
 opsdesk-mern/
