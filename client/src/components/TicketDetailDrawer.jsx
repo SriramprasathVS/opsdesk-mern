@@ -1,0 +1,384 @@
+import { useEffect, useState } from 'react'
+import {
+  AlertTriangle,
+  Clock,
+  Loader2,
+  Trash2,
+  X,
+} from 'lucide-react'
+import { deleteTicket } from '../api/tickets.js'
+import {
+  PRIORITIES,
+  STATUSES,
+  formatDateTime,
+  formatSlaCountdown,
+  isBreached,
+} from '../utils/sla.js'
+import { PriorityBadge, StatusBadge } from './TicketTable.jsx'
+
+const DELETE_CONFIRM_MESSAGE =
+  'Delete this ticket permanently? This cannot be undone.'
+
+/**
+ * Detail drawer for one ticket. An agent can change status, priority, and
+ * assignee, add a resolutionNote (required when marking Resolved), or
+ * delete the ticket. Saves apply the server-returned ticket to the list
+ * and drawer via the parent's onUpdate; failures render inline.
+ */
+export default function TicketDetailDrawer({
+  ticket,
+  now,
+  onClose,
+  onUpdate,
+  onDeleted,
+}) {
+  const [status, setStatus] = useState(ticket.status)
+  const [priority, setPriority] = useState(ticket.priority)
+  const [assignee, setAssignee] = useState(ticket.assignee || '')
+  const [resolutionNote, setResolutionNote] = useState(
+    ticket.resolutionNote || '',
+  )
+  const [saving, setSaving] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [error, setError] = useState(null)
+  const [noteError, setNoteError] = useState(null)
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [savedMessage, setSavedMessage] = useState(null)
+
+  // Re-seed the form whenever a different ticket is opened. Uses the
+  // render-phase "adjust state when a prop changes" pattern: React
+  // re-renders immediately with the new values before painting.
+  const ticketId = ticket._id
+  const [seededTicketId, setSeededTicketId] = useState(ticketId)
+  if (seededTicketId !== ticketId) {
+    setSeededTicketId(ticketId)
+    setStatus(ticket.status)
+    setPriority(ticket.priority)
+    setAssignee(ticket.assignee || '')
+    setResolutionNote(ticket.resolutionNote || '')
+    setError(null)
+    setNoteError(null)
+    setConfirmingDelete(false)
+    setSavedMessage(null)
+  }
+
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
+
+  const breached = isBreached(ticket, now)
+  const busy = saving || deleting
+  const resolving = status === 'Resolved'
+
+  const handleSave = async (event) => {
+    event.preventDefault()
+    setError(null)
+    setSavedMessage(null)
+
+    if (resolving && !resolutionNote.trim()) {
+      setNoteError(
+        'A resolution note is required when marking a ticket Resolved.',
+      )
+      return
+    }
+    setNoteError(null)
+
+    const payload = { status, priority, assignee: assignee.trim() }
+    // The backend only persists resolutionNote alongside a Resolved status.
+    if (resolving) payload.resolutionNote = resolutionNote.trim()
+
+    setSaving(true)
+    try {
+      await onUpdate(ticket._id, payload)
+      setSavedMessage('Changes saved.')
+    } catch (saveError) {
+      const fieldNote = saveError.fieldErrors?.resolutionNote?.join(' ')
+      if (saveError.status === 400 && (fieldNote || saveError.message?.includes('resolutionNote'))) {
+        setNoteError(
+          fieldNote || 'A resolution note is required when marking a ticket Resolved.',
+        )
+      } else {
+        setError(saveError.message)
+      }
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleDelete = async () => {
+    setError(null)
+    setDeleting(true)
+    try {
+      await deleteTicket(ticket._id)
+      onDeleted(ticket._id)
+    } catch (deleteError) {
+      setDeleting(false)
+      setError(deleteError.message)
+    }
+  }
+
+  return (
+    <div className="drawer-backdrop" onMouseDown={onClose}>
+      <aside
+        className="drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ticket-detail-title"
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <div className="drawer__header">
+          <div className="drawer__title-group">
+            <h2 id="ticket-detail-title">{ticket.title}</h2>
+            <div className="drawer__badges">
+              <StatusBadge status={ticket.status} />
+              <PriorityBadge priority={ticket.priority} />
+              <span className="badge badge--neutral">{ticket.category}</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Close details"
+            onClick={onClose}
+            disabled={busy}
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="drawer__body">
+          {breached ? (
+            <p className="drawer-sla drawer-sla--breached" role="alert">
+              <AlertTriangle size={15} aria-hidden="true" />
+              <span>
+                <strong>BREACHED</strong> — {formatSlaCountdown(ticket, now)}
+                {ticket.slaDueAt ? ` (due ${formatDateTime(ticket.slaDueAt)})` : ''}
+              </span>
+            </p>
+          ) : (
+            <p className="drawer-sla">
+              <Clock size={15} aria-hidden="true" />
+              <span>
+                SLA: {formatSlaCountdown(ticket, now)}
+                {ticket.slaDueAt ? ` · due ${formatDateTime(ticket.slaDueAt)}` : ''}
+              </span>
+            </p>
+          )}
+
+          <section className="drawer-section">
+            <h3>Description</h3>
+            <p className="drawer-description">
+              {ticket.description || 'No description provided.'}
+            </p>
+          </section>
+
+          <dl className="drawer-meta">
+            <div>
+              <dt>Created</dt>
+              <dd>{formatDateTime(ticket.createdAt)}</dd>
+            </div>
+            <div>
+              <dt>Last updated</dt>
+              <dd>{formatDateTime(ticket.updatedAt)}</dd>
+            </div>
+            <div>
+              <dt>Assignee</dt>
+              <dd>{ticket.assignee || 'Unassigned'}</dd>
+            </div>
+          </dl>
+
+          {ticket.resolutionNote ? (
+            <section className="drawer-section">
+              <h3>Resolution note</h3>
+              <p className="drawer-description">{ticket.resolutionNote}</p>
+            </section>
+          ) : null}
+
+          {Array.isArray(ticket.activityLog) && ticket.activityLog.length > 0 ? (
+            <section className="drawer-section">
+              <h3>Activity</h3>
+              <ul className="activity-log">
+                {ticket.activityLog.map((entry, index) => (
+                  <li key={`${entry.timestamp ?? index}-${index}`}>
+                    <span>{entry.action}</span>
+                    <time>{formatDateTime(entry.timestamp)}</time>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
+          {error ? (
+            <p className="form-alert" role="alert">
+              <AlertTriangle size={15} aria-hidden="true" /> {error}
+            </p>
+          ) : null}
+          {savedMessage ? (
+            <p className="form-success" role="status">
+              {savedMessage}
+            </p>
+          ) : null}
+
+          <form className="form" onSubmit={handleSave} noValidate>
+            <div className="form-row">
+              <div className="form-field">
+                <label htmlFor="detail-status">Status</label>
+                <select
+                  id="detail-status"
+                  value={status}
+                  onChange={(event) => {
+                    setStatus(event.target.value)
+                    setNoteError(null)
+                    setSavedMessage(null)
+                  }}
+                  disabled={busy}
+                >
+                  {STATUSES.map((value) => (
+                    <option key={value} value={value}>
+                      {value}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="detail-priority">Priority</label>
+                <select
+                  id="detail-priority"
+                  value={priority}
+                  onChange={(event) => {
+                    setPriority(event.target.value)
+                    setSavedMessage(null)
+                  }}
+                  disabled={busy}
+                >
+                  {PRIORITIES.map((value) => (
+                    <option key={value} value={value}>
+                      {value}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="detail-assignee">Assignee</label>
+              <input
+                id="detail-assignee"
+                type="text"
+                value={assignee}
+                placeholder="Unassigned if left blank"
+                onChange={(event) => {
+                  setAssignee(event.target.value)
+                  setSavedMessage(null)
+                }}
+                disabled={busy}
+              />
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="detail-resolution-note">
+                Resolution note{' '}
+                {resolving ? <span className="required-mark">*</span> : null}
+              </label>
+              <textarea
+                id="detail-resolution-note"
+                value={resolutionNote}
+                rows={3}
+                placeholder={
+                  resolving
+                    ? 'Required — describe how this was resolved'
+                    : 'Optional while the ticket is not Resolved'
+                }
+                onChange={(event) => {
+                  setResolutionNote(event.target.value)
+                  setNoteError(null)
+                  setSavedMessage(null)
+                }}
+                aria-invalid={Boolean(noteError)}
+                disabled={busy}
+              />
+              {resolving ? (
+                <p className="field-hint">
+                  The backend requires a resolution note when status becomes
+                  Resolved.
+                </p>
+              ) : null}
+              {noteError ? (
+                <p className="field-error" role="alert">
+                  {noteError}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="drawer-actions">
+              <button
+                type="submit"
+                className="btn btn--primary"
+                disabled={busy}
+              >
+                {saving ? (
+                  <>
+                    <Loader2 size={15} className="spin" aria-hidden="true" />
+                    Saving…
+                  </>
+                ) : (
+                  'Save changes'
+                )}
+              </button>
+            </div>
+          </form>
+
+          <section className="drawer-danger">
+            <h3>Danger zone</h3>
+            {confirmingDelete ? (
+              <div className="delete-confirm">
+                <p>{DELETE_CONFIRM_MESSAGE}</p>
+                <div className="delete-confirm__actions">
+                  <button
+                    type="button"
+                    className="btn btn--ghost"
+                    onClick={() => setConfirmingDelete(false)}
+                    disabled={deleting}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--danger"
+                    onClick={handleDelete}
+                    disabled={deleting}
+                  >
+                    {deleting ? (
+                      <>
+                        <Loader2 size={15} className="spin" aria-hidden="true" />
+                        Deleting…
+                      </>
+                    ) : (
+                      <>
+                        <Trash2 size={15} aria-hidden="true" /> Yes, delete
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="btn btn--danger-outline"
+                onClick={() => setConfirmingDelete(true)}
+                disabled={busy}
+              >
+                <Trash2 size={15} aria-hidden="true" /> Delete ticket
+              </button>
+            )}
+          </section>
+        </div>
+      </aside>
+    </div>
+  )
+}
