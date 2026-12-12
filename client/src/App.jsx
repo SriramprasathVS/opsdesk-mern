@@ -31,7 +31,13 @@ function useDebouncedValue(value, delayMs = 300) {
     const id = window.setTimeout(() => setDebounced(value), delayMs)
     return () => window.clearTimeout(id)
   }, [value, delayMs])
-  return debounced
+  // Imperative reset (used when clearing filters / after create) so the
+  // debounced value cannot lag behind an emptied search box and cause a
+  // stale-search refetch to supersede an explicit unfiltered one.
+  const reset = useCallback((nextValue) => {
+    setDebounced(nextValue)
+  }, [])
+  return [debounced, reset]
 }
 
 export default function App() {
@@ -48,7 +54,7 @@ export default function App() {
   const [statusFilter, setStatusFilter] = useState(ALL)
   const [priorityFilter, setPriorityFilter] = useState(ALL)
   const [categoryFilter, setCategoryFilter] = useState(ALL)
-  const debouncedSearch = useDebouncedValue(search)
+  const [debouncedSearch, resetDebouncedSearch] = useDebouncedValue(search)
 
   // Overlays: create modal and the selected ticket in the detail drawer.
   const [createOpen, setCreateOpen] = useState(false)
@@ -159,11 +165,12 @@ export default function App() {
 
   const clearFilters = useCallback(() => {
     setSearch('')
+    resetDebouncedSearch('')
     setStatusFilter(ALL)
     setPriorityFilter(ALL)
     setCategoryFilter(ALL)
     setTicketsLoading(true)
-  }, [])
+  }, [resetDebouncedSearch])
 
   /** After any create/update/delete, list and KPIs both refresh. */
   const refreshAll = useCallback(() => {

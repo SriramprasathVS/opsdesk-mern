@@ -23,6 +23,9 @@ const DELETE_CONFIRM_MESSAGE =
 const RESOLVED_NOTE_REQUIRED =
   'A resolution note is required when marking a ticket Resolved.'
 
+const NOTE_ALREADY_RESOLVED =
+  'This ticket is already Resolved, so its resolution note can no longer be changed — the backend only saves a note together with the Resolved transition.'
+
 /**
  * Detail drawer for one ticket. An agent can change status, priority, and
  * assignee, add a resolutionNote (only sent — and only accepted by the
@@ -74,6 +77,12 @@ export default function TicketDetailDrawer({
   const breached = isBreached(ticket, now)
   const busy = saving || deleting
   const resolving = status === 'Resolved'
+  // A note can only be persisted in the same PATCH that transitions the
+  // ticket into Resolved. On an already-Resolved ticket the field is
+  // shown read-only (its saved value is displayed above) rather than
+  // inviting an edit the backend would silently drop.
+  const alreadyResolved = ticket.status === 'Resolved'
+  const noteEditable = resolving && !alreadyResolved
   const trimmedAssignee = assignee.trim()
   const trimmedNote = resolutionNote.trim()
 
@@ -85,7 +94,8 @@ export default function TicketDetailDrawer({
     const statusChanged = status !== ticket.status
     const priorityChanged = priority !== ticket.priority
     const assigneeChanged = trimmedAssignee !== (ticket.assignee || '')
-    const noteChanged = trimmedNote !== (ticket.resolutionNote || '')
+    const noteChanged =
+      noteEditable && trimmedNote !== (ticket.resolutionNote || '')
 
     // The backend only persists a resolutionNote in the same request that
     // sets status=Resolved, and requires it for that transition.
@@ -106,7 +116,7 @@ export default function TicketDetailDrawer({
     // A blank assignee means "Unassigned" in the UI; send that literal so
     // the stored value matches what the agent sees.
     if (assigneeChanged) payload.assignee = trimmedAssignee || 'Unassigned'
-    if (statusChanged && resolving && trimmedNote) {
+    if (statusChanged && resolving && noteEditable && trimmedNote) {
       payload.resolutionNote = trimmedNote
     }
 
@@ -331,26 +341,19 @@ export default function TicketDetailDrawer({
                 aria-describedby={
                   noteError
                     ? 'detail-resolution-note-error'
-                    : resolving
-                      ? 'detail-resolution-note-hint'
-                      : undefined
+                    : 'detail-resolution-note-hint'
                 }
-                required={resolving}
-                aria-required={resolving || undefined}
-                disabled={busy || !resolving}
+                required={noteEditable}
+                aria-required={noteEditable || undefined}
+                disabled={busy || !noteEditable}
               />
-              {resolving ? (
-                <p className="field-hint" id="detail-resolution-note-hint">
-                  The backend requires — and only saves — a resolution note
-                  together with the Resolved status.
-                </p>
-              ) : (
-                <p className="field-hint">
-                  Switch the status to Resolved to add a resolution note; a
-                  note typed while the ticket stays {ticket.status} would
-                  not be saved.
-                </p>
-              )}
+              <p className="field-hint" id="detail-resolution-note-hint">
+                {alreadyResolved
+                  ? NOTE_ALREADY_RESOLVED
+                  : resolving
+                    ? 'The backend requires — and only saves — a resolution note together with the Resolved status.'
+                    : `Switch the status to Resolved to add a resolution note; a note typed while the ticket stays ${ticket.status} would not be saved.`}
+              </p>
               {noteError ? (
                 <p
                   className="field-error"
