@@ -54,10 +54,9 @@ const ticketSchema = new mongoose.Schema({
 
 // Compound index: status ascending, priority descending
 ticketSchema.index({ status: 1, priority: -1 });
-
 // Calculate slaDueAt before ticket creation
-ticketSchema.pre('save', function(next) {
-  if (this.isNew) {
+ticketSchema.pre('save', function() {
+  if (this.isNew && !this.slaDueAt) {
     const priorityMap = {
       Critical: 4, // hours
       High: 24,
@@ -67,7 +66,6 @@ ticketSchema.pre('save', function(next) {
     const hours = priorityMap[this.priority] || 48;
     this.slaDueAt = new Date(Date.now() + hours * 60 * 60 * 1000);
   }
-  next();
 });
 
 module.exports = mongoose.model('Ticket', ticketSchema);
