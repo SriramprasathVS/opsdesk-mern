@@ -48,7 +48,8 @@ function SlaCell({ ticket, now }) {
 }
 
 /**
- * Ticket list. Rows open the detail drawer. Loading shows skeleton rows;
+ * Ticket list. The title in each row is a real button (and the whole row
+ * is clickable) opening the detail drawer. Loading shows skeleton rows;
  * empty distinguishes "no tickets at all" from "filters matched nothing";
  * errors offer a retry without discarding the page chrome.
  */
@@ -144,19 +145,20 @@ export default function TicketTable({
             <tr
               key={ticket._id}
               className="ticket-row"
-              tabIndex={0}
-              role="button"
-              aria-label={`Open ticket: ${ticket.title}`}
               onClick={() => onSelect(ticket)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault()
-                  onSelect(ticket)
-                }
-              }}
             >
               <td className="ticket-row__title">
-                <span className="ticket-row__title-text">{ticket.title}</span>
+                <button
+                  type="button"
+                  className="ticket-row__open"
+                  aria-label={`Open ticket: ${ticket.title}`}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    onSelect(ticket)
+                  }}
+                >
+                  {ticket.title}
+                </button>
                 {ticket.description ? (
                   <span className="ticket-row__preview">{ticket.description}</span>
                 ) : null}

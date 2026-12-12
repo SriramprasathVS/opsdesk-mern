@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import {
   AlertTriangle,
   Clock,
@@ -14,16 +14,20 @@ import {
   formatSlaCountdown,
   isBreached,
 } from '../utils/sla.js'
+import { useDialog } from '../hooks/useDialog.js'
 import { PriorityBadge, StatusBadge } from './TicketTable.jsx'
 
 const DELETE_CONFIRM_MESSAGE =
   'Delete this ticket permanently? This cannot be undone.'
 
+const RESOLVED_NOTE_REQUIRED =
+  'A resolution note is required when marking a ticket Resolved.'
+
 /**
  * Detail drawer for one ticket. An agent can change status, priority, and
- * assignee, add a resolutionNote (required when marking Resolved), or
- * delete the ticket. Saves apply the server-returned ticket to the list
- * and drawer via the parent's onUpdate; failures render inline.
+ * assignee, add a resolutionNote (only sent — and only accepted by the
+ * backend — together with a Resolved status), or delete the ticket. Saves
+ * PATCH only the fields that actually changed; failures render inline.
  */
 export default function TicketDetailDrawer({
   ticket,
@@ -62,34 +66,49 @@ export default function TicketDetailDrawer({
     setSavedMessage(null)
   }
 
-  useEffect(() => {
-    const onKeyDown = (event) => {
-      if (event.key === 'Escape') onClose()
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
+  const panelRef = useDialog({
+    onClose,
+    onEscapeBlocked: () => saving || deleting,
+  })
 
   const breached = isBreached(ticket, now)
   const busy = saving || deleting
   const resolving = status === 'Resolved'
+  const trimmedAssignee = assignee.trim()
+  const trimmedNote = resolutionNote.trim()
 
   const handleSave = async (event) => {
     event.preventDefault()
     setError(null)
     setSavedMessage(null)
 
-    if (resolving && !resolutionNote.trim()) {
-      setNoteError(
-        'A resolution note is required when marking a ticket Resolved.',
-      )
+    const statusChanged = status !== ticket.status
+    const priorityChanged = priority !== ticket.priority
+    const assigneeChanged = trimmedAssignee !== (ticket.assignee || '')
+    const noteChanged = trimmedNote !== (ticket.resolutionNote || '')
+
+    // The backend only persists a resolutionNote in the same request that
+    // sets status=Resolved, and requires it for that transition.
+    if (statusChanged && resolving && !trimmedNote) {
+      setNoteError(RESOLVED_NOTE_REQUIRED)
       return
     }
     setNoteError(null)
 
-    const payload = { status, priority, assignee: assignee.trim() }
-    // The backend only persists resolutionNote alongside a Resolved status.
-    if (resolving) payload.resolutionNote = resolutionNote.trim()
+    if (!statusChanged && !priorityChanged && !assigneeChanged && !noteChanged) {
+      setSavedMessage('No changes to save.')
+      return
+    }
+
+    const payload = {}
+    if (statusChanged) payload.status = status
+    if (priorityChanged) payload.priority = priority
+    // A blank assignee means "Unassigned" in the UI; send that literal so
+    // the stored value matches what the agent sees.
+    if (assigneeChanged) payload.assignee = trimmedAssignee || 'Unassigned'
+    if (statusChanged && resolving && trimmedNote) {
+      payload.resolutionNote = trimmedNote
+    }
 
     setSaving(true)
     try {
@@ -97,10 +116,11 @@ export default function TicketDetailDrawer({
       setSavedMessage('Changes saved.')
     } catch (saveError) {
       const fieldNote = saveError.fieldErrors?.resolutionNote?.join(' ')
-      if (saveError.status === 400 && (fieldNote || saveError.message?.includes('resolutionNote'))) {
-        setNoteError(
-          fieldNote || 'A resolution note is required when marking a ticket Resolved.',
-        )
+      if (
+        saveError.status === 400 &&
+        (fieldNote || saveError.message?.includes('resolutionNote'))
+      ) {
+        setNoteError(fieldNote || RESOLVED_NOTE_REQUIRED)
       } else {
         setError(saveError.message)
       }
@@ -122,13 +142,19 @@ export default function TicketDetailDrawer({
   }
 
   return (
-    <div className="drawer-backdrop" onMouseDown={onClose}>
+    <div
+      className="drawer-backdrop"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !busy) onClose()
+      }}
+    >
       <aside
         className="drawer"
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="ticket-detail-title"
-        onMouseDown={(event) => event.stopPropagation()}
+        tabIndex={-1}
       >
         <div className="drawer__header">
           <div className="drawer__title-group">
@@ -152,7 +178,7 @@ export default function TicketDetailDrawer({
 
         <div className="drawer__body">
           {breached ? (
-            <p className="drawer-sla drawer-sla--breached" role="alert">
+            <p className="drawer-sla drawer-sla--breached">
               <AlertTriangle size={15} aria-hidden="true" />
               <span>
                 <strong>BREACHED</strong> — {formatSlaCountdown(ticket, now)}
@@ -283,7 +309,9 @@ export default function TicketDetailDrawer({
             <div className="form-field">
               <label htmlFor="detail-resolution-note">
                 Resolution note{' '}
-                {resolving ? <span className="required-mark">*</span> : null}
+                {resolving ? (
+                  <span className="required-mark" aria-hidden="true">*</span>
+                ) : null}
               </label>
               <textarea
                 id="detail-resolution-note"
@@ -292,7 +320,7 @@ export default function TicketDetailDrawer({
                 placeholder={
                   resolving
                     ? 'Required — describe how this was resolved'
-                    : 'Optional while the ticket is not Resolved'
+                    : 'Available when the ticket is marked Resolved'
                 }
                 onChange={(event) => {
                   setResolutionNote(event.target.value)
@@ -300,16 +328,35 @@ export default function TicketDetailDrawer({
                   setSavedMessage(null)
                 }}
                 aria-invalid={Boolean(noteError)}
-                disabled={busy}
+                aria-describedby={
+                  noteError
+                    ? 'detail-resolution-note-error'
+                    : resolving
+                      ? 'detail-resolution-note-hint'
+                      : undefined
+                }
+                required={resolving}
+                aria-required={resolving || undefined}
+                disabled={busy || !resolving}
               />
               {resolving ? (
-                <p className="field-hint">
-                  The backend requires a resolution note when status becomes
-                  Resolved.
+                <p className="field-hint" id="detail-resolution-note-hint">
+                  The backend requires — and only saves — a resolution note
+                  together with the Resolved status.
                 </p>
-              ) : null}
+              ) : (
+                <p className="field-hint">
+                  Switch the status to Resolved to add a resolution note; a
+                  note typed while the ticket stays {ticket.status} would
+                  not be saved.
+                </p>
+              )}
               {noteError ? (
-                <p className="field-error" role="alert">
+                <p
+                  className="field-error"
+                  id="detail-resolution-note-error"
+                  role="alert"
+                >
                   {noteError}
                 </p>
               ) : null}

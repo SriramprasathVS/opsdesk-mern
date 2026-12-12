@@ -16,20 +16,22 @@ const CLOSED_STATUSES = new Set(['Resolved', 'Closed'])
 
 /**
  * A ticket breaches its SLA when its due time has passed and it is not in a
- * terminal state. Honors a server-provided `isBreached` flag if one ever
- * appears, otherwise computes from `slaDueAt`.
+ * terminal state. `slaDueAt`/status are authoritative here; a hypothetical
+ * server-provided `isBreached` flag is ignored for terminal tickets.
  */
 export function isBreached(ticket, now = Date.now()) {
   if (!ticket) return false
-  if (typeof ticket.isBreached === 'boolean') return ticket.isBreached
   if (CLOSED_STATUSES.has(ticket.status)) return false
+  if (typeof ticket.isBreached === 'boolean') return ticket.isBreached
   if (!ticket.slaDueAt) return false
   return new Date(ticket.slaDueAt).getTime() < now
 }
 
 function formatDuration(ms) {
   const abs = Math.abs(ms)
-  const minutes = Math.floor(abs / 60_000)
+  const seconds = Math.floor(abs / 1_000)
+  if (seconds < 60) return `${seconds}s`
+  const minutes = Math.floor(seconds / 60)
   if (minutes < 60) return `${minutes}m`
   const hours = Math.floor(minutes / 60)
   if (hours < 24) {
@@ -42,10 +44,29 @@ function formatDuration(ms) {
 }
 
 /**
+ * When a ticket entered its current terminal status, taken from the
+ * activity log ("Status changed to Resolved"). `updatedAt` is wrong for
+ * this — it moves on every later edit. Returns null when unknown.
+ */
+function terminalStatusTime(ticket) {
+  const target = `Status changed to ${ticket.status}`
+  const entries = Array.isArray(ticket.activityLog) ? ticket.activityLog : []
+  const matches = entries.filter(
+    (entry) => entry.action === target && entry.timestamp,
+  )
+  if (matches.length === 0) return null
+  const last = matches[matches.length - 1]
+  const time = new Date(last.timestamp).getTime()
+  return Number.isNaN(time) ? null : time
+}
+
+/**
  * Human-readable SLA state for a ticket at a given moment:
  *   - still open:  "12h left"      (or "45m left", "2d 3h left")
  *   - overdue:     "Overdue by 3h" (paired with the BREACHED indicator)
- *   - resolved:    "Met SLA" / "Breached SLA" depending on due vs updatedAt
+ *   - resolved:    "Met SLA" / "Finished … past SLA" using the activity-log
+ *                  time the ticket became Resolved/Closed (falls back to a
+ *                  neutral "Closed" label when that time is unknown)
  *   - no due date: "No SLA set"
  */
 export function formatSlaCountdown(ticket, now = Date.now()) {
@@ -53,9 +74,8 @@ export function formatSlaCountdown(ticket, now = Date.now()) {
   const due = new Date(ticket.slaDueAt).getTime()
 
   if (CLOSED_STATUSES.has(ticket.status)) {
-    const finishedAt = ticket.updatedAt
-      ? new Date(ticket.updatedAt).getTime()
-      : now
+    const finishedAt = terminalStatusTime(ticket)
+    if (finishedAt === null) return 'Closed'
     return finishedAt <= due
       ? `Met SLA · ${formatDuration(due - finishedAt)} to spare`
       : `Finished ${formatDuration(finishedAt - due)} past SLA`

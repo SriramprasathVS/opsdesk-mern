@@ -1,9 +1,11 @@
 import axios from 'axios'
 
-// All requests go through the Vite dev proxy (see vite.config.js) or the
-// same-origin server in production, so no absolute backend URL is needed.
+// All requests go through the Vite dev proxy (see vite.config.js) in
+// development; in production the client is served behind the same origin
+// as /api. No absolute backend URL is hardcoded either way.
 const client = axios.create({
   baseURL: '/api',
+  timeout: 15_000,
   headers: { 'Content-Type': 'application/json' },
 })
 
@@ -26,6 +28,13 @@ function toApiError(error) {
         : 'Unexpected response from the server.')
     return { status, message, fieldErrors }
   }
+  if (error?.code === 'ECONNABORTED') {
+    return {
+      status: 0,
+      message: 'The request timed out. Please try again.',
+      fieldErrors: null,
+    }
+  }
   return {
     status: 0,
     message: 'Cannot reach the server. Is the backend running on port 5000?',
@@ -46,10 +55,11 @@ async function request(promise) {
  * GET /api/tickets — build query params omitting empty / ALL values so the
  * backend treats them as "no filter". The backend's search param is `q`.
  */
-export function fetchTickets({ status, priority, q } = {}) {
+export function fetchTickets({ status, priority, category, q } = {}) {
   const params = {}
   if (status && status !== 'ALL') params.status = status
   if (priority && priority !== 'ALL') params.priority = priority
+  if (category && category !== 'ALL') params.category = category
   const term = q?.trim()
   if (term) params.q = term
   return request(client.get('/tickets', { params }))
@@ -58,11 +68,6 @@ export function fetchTickets({ status, priority, q } = {}) {
 /** GET /api/tickets/stats → { total, byStatus, overdueOpen } */
 export function fetchStats() {
   return request(client.get('/tickets/stats'))
-}
-
-/** GET /api/tickets/:id */
-export function fetchTicket(id) {
-  return request(client.get(`/tickets/${id}`))
 }
 
 /** POST /api/tickets */

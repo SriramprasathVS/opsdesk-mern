@@ -1,17 +1,20 @@
 import { Plus, Search } from 'lucide-react'
-import { ALL, PRIORITIES, STATUSES } from '../utils/sla.js'
+import { ALL, CATEGORIES, PRIORITIES, STATUSES } from '../utils/sla.js'
 
 /**
- * Search input + Status / Priority dropdowns, wired to GET /api/tickets
- * (q, status, priority). ALL means "no filter" and is never sent upstream.
+ * Search input + Status / Priority / Category dropdowns, wired to
+ * GET /api/tickets (q, status, priority, category). ALL means "no filter"
+ * and is never sent upstream.
  */
 export default function FilterBar({
   search,
   status,
   priority,
+  category,
   onSearchChange,
   onStatusChange,
   onPriorityChange,
+  onCategoryChange,
   onCreateClick,
 }) {
   return (
@@ -55,6 +58,22 @@ export default function FilterBar({
         >
           <option value={ALL}>All priorities</option>
           {PRIORITIES.map((value) => (
+            <option key={value} value={value}>
+              {value}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="filter-bar__field">
+        <label htmlFor="category-filter">Category</label>
+        <select
+          id="category-filter"
+          value={category}
+          onChange={(event) => onCategoryChange(event.target.value)}
+        >
+          <option value={ALL}>All categories</option>
+          {CATEGORIES.map((value) => (
             <option key={value} value={value}>
               {value}
             </option>

@@ -43,10 +43,11 @@ export default function App() {
   const [statsLoading, setStatsLoading] = useState(true)
   const [statsError, setStatsError] = useState(null)
 
-  // Filters: status/priority default to ALL ("no filter"), search text raw.
+  // Filters: status/priority/category default to ALL ("no filter").
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState(ALL)
   const [priorityFilter, setPriorityFilter] = useState(ALL)
+  const [categoryFilter, setCategoryFilter] = useState(ALL)
   const debouncedSearch = useDebouncedValue(search)
 
   // Overlays: create modal and the selected ticket in the detail drawer.
@@ -61,28 +62,35 @@ export default function App() {
   const ticketsRequestRef = useRef(0)
   const statsRequestRef = useRef(0)
 
-  const loadTickets = useCallback(() => {
-    const requestId = ++ticketsRequestRef.current
-    fetchTickets({
-      status: statusFilter,
-      priority: priorityFilter,
-      q: debouncedSearch,
-    })
-      .then((data) => {
-        if (ticketsRequestRef.current !== requestId) return
-        setTickets(Array.isArray(data) ? data : [])
-        setTicketsError(null)
+  // `overrides` lets post-mutation refreshes fetch with explicit params
+  // (e.g. unfiltered after create) instead of the closure's current ones.
+  const loadTickets = useCallback(
+    (overrides) => {
+      const requestId = ++ticketsRequestRef.current
+      fetchTickets({
+        status: statusFilter,
+        priority: priorityFilter,
+        category: categoryFilter,
+        q: debouncedSearch,
+        ...overrides,
       })
-      .catch((error) => {
-        if (ticketsRequestRef.current !== requestId) return
-        setTicketsError(error)
-      })
-      .finally(() => {
-        if (ticketsRequestRef.current === requestId) {
-          setTicketsLoading(false)
-        }
-      })
-  }, [statusFilter, priorityFilter, debouncedSearch])
+        .then((data) => {
+          if (ticketsRequestRef.current !== requestId) return
+          setTickets(Array.isArray(data) ? data : [])
+          setTicketsError(null)
+        })
+        .catch((error) => {
+          if (ticketsRequestRef.current !== requestId) return
+          setTicketsError(error)
+        })
+        .finally(() => {
+          if (ticketsRequestRef.current === requestId) {
+            setTicketsLoading(false)
+          }
+        })
+    },
+    [statusFilter, priorityFilter, categoryFilter, debouncedSearch],
+  )
 
   const loadStats = useCallback(() => {
     const requestId = ++statsRequestRef.current
@@ -128,6 +136,11 @@ export default function App() {
     setTicketsLoading(true)
   }, [])
 
+  const handleCategoryChange = useCallback((value) => {
+    setCategoryFilter(value)
+    setTicketsLoading(true)
+  }, [])
+
   const retryTickets = useCallback(() => {
     setTicketsLoading(true)
     loadTickets()
@@ -139,12 +152,16 @@ export default function App() {
   }, [loadStats])
 
   const hasActiveFilters =
-    search.trim() !== '' || statusFilter !== ALL || priorityFilter !== ALL
+    search.trim() !== '' ||
+    statusFilter !== ALL ||
+    priorityFilter !== ALL ||
+    categoryFilter !== ALL
 
   const clearFilters = useCallback(() => {
     setSearch('')
     setStatusFilter(ALL)
     setPriorityFilter(ALL)
+    setCategoryFilter(ALL)
     setTicketsLoading(true)
   }, [])
 
@@ -159,17 +176,15 @@ export default function App() {
   const handleCreate = useCallback(
     async (payload) => {
       const created = await createTicket(payload)
-      // Reset filters so the new ticket is visible in the refreshed list.
+      // Reset filters, then fetch the unfiltered list explicitly — the
+      // closure still holds pre-reset values, and no optimistic prepend is
+      // needed since the refetch replaces the whole list atomically.
       clearFilters()
       setCreateOpen(false)
-      // The debounced search may lag one tick after clearFilters; fetch the
-      // unfiltered list + stats immediately, and loadTickets re-runs when
-      // the filters settle (same result, keeps state synchronized).
       setStatsLoading(true)
       setTicketsLoading(true)
-      loadTickets()
+      loadTickets({ status: ALL, priority: ALL, category: ALL, q: '' })
       loadStats()
-      setTickets((current) => [created, ...current])
       return created
     },
     [clearFilters, loadStats, loadTickets],
@@ -178,17 +193,19 @@ export default function App() {
   const handleUpdate = useCallback(
     async (id, payload) => {
       const updated = await updateTicket(id, payload)
-      setTickets((current) =>
-        current.map((ticket) => (ticket._id === updated._id ? updated : ticket)),
-      )
       setSelectedTicket((current) =>
         current?._id === updated._id ? updated : current,
       )
+      // Reconcile the list with the active filters: a ticket whose status
+      // or priority was just changed may no longer match them. The refetch
+      // replaces the rows; the drawer above already shows the saved ticket.
+      setTicketsLoading(true)
       setStatsLoading(true)
+      loadTickets()
       loadStats()
       return updated
     },
-    [loadStats],
+    [loadStats, loadTickets],
   )
 
   const handleDeleted = useCallback(
@@ -221,9 +238,11 @@ export default function App() {
           search={search}
           status={statusFilter}
           priority={priorityFilter}
+          category={categoryFilter}
           onSearchChange={handleSearchChange}
           onStatusChange={handleStatusChange}
           onPriorityChange={handlePriorityChange}
+          onCategoryChange={handleCategoryChange}
           onCreateClick={() => setCreateOpen(true)}
         />
 

@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { AlertTriangle, Loader2, X } from 'lucide-react'
 import { CATEGORIES, PRIORITIES } from '../utils/sla.js'
+import { useDialog } from '../hooks/useDialog.js'
 
 const EMPTY_FORM = {
   title: '',
@@ -22,15 +23,11 @@ export default function CreateTicketModal({ onClose, onCreate }) {
   const [formError, setFormError] = useState(null)
   const [fieldErrors, setFieldErrors] = useState({})
   const titleRef = useRef(null)
-
-  useEffect(() => {
-    titleRef.current?.focus()
-    const onKeyDown = (event) => {
-      if (event.key === 'Escape') onClose()
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
+  const panelRef = useDialog({
+    onClose,
+    onEscapeBlocked: () => submitting,
+    initialFocusRef: titleRef,
+  })
 
   const updateField = (name, value) => {
     setForm((current) => ({ ...current, [name]: value }))
@@ -62,34 +59,55 @@ export default function CreateTicketModal({ onClose, onCreate }) {
       await onCreate(payload)
     } catch (error) {
       setSubmitting(false)
-      setFieldErrors(error.fieldErrors ?? {})
-      setFormError(
-        error.fieldErrors
-          ? 'Please fix the highlighted fields and try again.'
-          : error.message,
+      // A plain-message 400 from Mongoose ("Path `title` is required.")
+      // names the field; route it to that field when recognizable.
+      const matchedField = ['title', 'description', 'category'].find((name) =>
+        new RegExp(`\`${name}\`|'${name}'|${name}`).test(error.message ?? ''),
       )
+      if (error.fieldErrors) {
+        setFieldErrors(error.fieldErrors)
+        setFormError('Please fix the highlighted fields and try again.')
+      } else if (matchedField) {
+        setFieldErrors({ [matchedField]: [error.message] })
+        setFormError(null)
+      } else {
+        setFormError(error.message)
+      }
     }
   }
 
-  const renderFieldError = (name) =>
-    fieldErrors[name]?.length ? (
-      <p className="field-error" role="alert">
-        {fieldErrors[name].join(' ')}
+  const renderFieldError = (name) => {
+    const messages = fieldErrors[name]
+    if (!messages?.length) return null
+    return (
+      <p className="field-error" id={`create-${name}-error`} role="alert">
+        {messages.join(' ')}
       </p>
-    ) : null
+    )
+  }
+
+  const fieldProps = (name, required = false) => ({
+    'aria-invalid': Boolean(fieldErrors[name]),
+    ...(fieldErrors[name]
+      ? { 'aria-describedby': `create-${name}-error` }
+      : {}),
+    ...(required ? { required: true, 'aria-required': true } : {}),
+  })
 
   return (
     <div
       className="modal-backdrop"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose()
+        if (event.target === event.currentTarget && !submitting) onClose()
       }}
     >
       <div
         className="modal"
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="create-ticket-title"
+        tabIndex={-1}
       >
         <div className="modal__header">
           <h2 id="create-ticket-title">Create Ticket</h2>
@@ -112,7 +130,9 @@ export default function CreateTicketModal({ onClose, onCreate }) {
 
         <form className="form" onSubmit={handleSubmit} noValidate>
           <div className="form-field">
-            <label htmlFor="create-title">Title *</label>
+            <label htmlFor="create-title">
+              Title <span className="required-mark" aria-hidden="true">*</span>
+            </label>
             <input
               id="create-title"
               ref={titleRef}
@@ -121,14 +141,17 @@ export default function CreateTicketModal({ onClose, onCreate }) {
               maxLength={120}
               placeholder="Short summary of the issue"
               onChange={(event) => updateField('title', event.target.value)}
-              aria-invalid={Boolean(fieldErrors.title)}
               disabled={submitting}
+              {...fieldProps('title', true)}
             />
             {renderFieldError('title')}
           </div>
 
           <div className="form-field">
-            <label htmlFor="create-description">Description *</label>
+            <label htmlFor="create-description">
+              Description{' '}
+              <span className="required-mark" aria-hidden="true">*</span>
+            </label>
             <textarea
               id="create-description"
               value={form.description}
@@ -137,23 +160,26 @@ export default function CreateTicketModal({ onClose, onCreate }) {
               onChange={(event) =>
                 updateField('description', event.target.value)
               }
-              aria-invalid={Boolean(fieldErrors.description)}
               disabled={submitting}
+              {...fieldProps('description', true)}
             />
             {renderFieldError('description')}
           </div>
 
           <div className="form-row">
             <div className="form-field">
-              <label htmlFor="create-category">Category *</label>
+              <label htmlFor="create-category">
+                Category{' '}
+                <span className="required-mark" aria-hidden="true">*</span>
+              </label>
               <select
                 id="create-category"
                 value={form.category}
                 onChange={(event) =>
                   updateField('category', event.target.value)
                 }
-                aria-invalid={Boolean(fieldErrors.category)}
                 disabled={submitting}
+                {...fieldProps('category', true)}
               >
                 {CATEGORIES.map((category) => (
                   <option key={category} value={category}>
@@ -172,8 +198,8 @@ export default function CreateTicketModal({ onClose, onCreate }) {
                 onChange={(event) =>
                   updateField('priority', event.target.value)
                 }
-                aria-invalid={Boolean(fieldErrors.priority)}
                 disabled={submitting}
+                {...fieldProps('priority')}
               >
                 {PRIORITIES.map((priority) => (
                   <option key={priority} value={priority}>
@@ -193,8 +219,8 @@ export default function CreateTicketModal({ onClose, onCreate }) {
               value={form.assignee}
               placeholder="Unassigned if left blank"
               onChange={(event) => updateField('assignee', event.target.value)}
-              aria-invalid={Boolean(fieldErrors.assignee)}
               disabled={submitting}
+              {...fieldProps('assignee')}
             />
             {renderFieldError('assignee')}
           </div>

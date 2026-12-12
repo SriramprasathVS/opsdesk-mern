@@ -40,7 +40,7 @@ export default function KpiCards({ stats, loading, error, onRetry }) {
     )
   }
 
-  if (error) {
+  if (error && !stats) {
     return (
       <section className="kpi-error" role="alert">
         <AlertTriangle size={18} aria-hidden="true" />
@@ -57,7 +57,8 @@ export default function KpiCards({ stats, loading, error, onRetry }) {
   const byStatus = stats?.byStatus ?? {}
 
   return (
-    <section className="kpi-grid" aria-label="Ticket summary">
+    <>
+      <section className="kpi-grid" aria-label="Ticket summary">
       {CARD_DEFINITIONS.map((card) => {
         const Icon = card.icon
         const value =
@@ -92,6 +93,16 @@ export default function KpiCards({ stats, loading, error, onRetry }) {
           {breached > 0 ? 'Needs attention' : 'All within SLA'}
         </span>
       </article>
-    </section>
+      </section>
+      {error && stats ? (
+        <p className="inline-alert" role="alert">
+          <AlertTriangle size={14} aria-hidden="true" />
+          Summary refresh failed: {error.message}
+          <button type="button" className="inline-alert__retry" onClick={onRetry}>
+            Retry
+          </button>
+        </p>
+      ) : null}
+    </>
   )
 }
